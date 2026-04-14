@@ -1,0 +1,105 @@
+services:
+  neo4j:
+    image: neo4j:5
+    container_name: security-checker-neo4j
+    restart: unless-stopped
+    ports:
+      - "7474:7474"
+      - "7687:7687"
+    environment:
+      NEO4J_AUTH: "${NEO4J_USER}/${NEO4J_PASSWORD}"
+    volumes:
+      - neo4j_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "cypher-shell -u ${NEO4J_USER} -p ${NEO4J_PASSWORD} 'RETURN 1;' || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+
+  mariadb:
+    image: mariadb:11
+    container_name: security-checker-mariadb
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: wordpress
+      MYSQL_USER: wordpress
+      MYSQL_PASSWORD: wordpress
+      MYSQL_RANDOM_ROOT_PASSWORD: "1"
+    volumes:
+      - mariadb_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "healthcheck.sh --connect --innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  wordpress:
+    image: wordpress:php8.2-apache
+    container_name: security-checker-wordpress
+    restart: unless-stopped
+    env_file:
+      - .env
+    depends_on:
+      - mariadb
+      - neo4j
+    ports:
+      - "8080:80"
+    environment:
+      WORDPRESS_DB_HOST: mariadb:3306
+      WORDPRESS_DB_USER: wordpress
+      WORDPRESS_DB_PASSWORD: wordpress
+      WORDPRESS_DB_NAME: wordpress
+      NEO4J_URI: "${NEO4J_URI:-bolt://neo4j:7687}"
+      NEO4J_USER: "${NEO4J_USER:-neo4j}"
+      NEO4J_PASSWORD: "${NEO4J_PASSWORD}"
+      SECURITY_CHECKER_NEO4J_URI: "${SECURITY_CHECKER_NEO4J_URI:-bolt://neo4j:7687}"
+      SECURITY_CHECKER_NEO4J_USER: "${SECURITY_CHECKER_NEO4J_USER:-}"
+      SECURITY_CHECKER_NEO4J_PASSWORD: "${SECURITY_CHECKER_NEO4J_PASSWORD:-}"
+      SECURITY_CHECKER_NEO4J_HOST: "${SECURITY_CHECKER_NEO4J_HOST:-neo4j}"
+      SECURITY_CHECKER_NEO4J_PORT: "${SECURITY_CHECKER_NEO4J_PORT:-7687}"
+      WORDPRESS_CONFIG_EXTRA: |
+        define('NEO4J_URI', getenv('NEO4J_URI'));
+        define('NEO4J_USER', getenv('NEO4J_USER'));
+        define('NEO4J_PASSWORD', getenv('NEO4J_PASSWORD'));
+    volumes:
+      - ./SecurityCheck:/var/www/html/wp-content/plugins/SecurityCheck
+      - wordpress_data:/var/www/html
+
+  python-backend:
+    build: .
+    container_name: security-checker-python
+    working_dir: /app
+    shm_size: 1gb
+    restart: unless-stopped
+    env_file:
+      - .env
+    depends_on:
+      neo4j:
+        condition: service_healthy
+    environment:
+      API_KEY: "${API_KEY:-}"
+      BASE_URL: "${BASE_URL:-https://wpscan.com/api/v3}"
+      WPSCAN_TIMEOUT: "${WPSCAN_TIMEOUT:-15}"
+      WPSCAN_RATE_LIMIT_SECONDS: "${WPSCAN_RATE_LIMIT_SECONDS:-1}"
+      WPSCAN_DAILY_LIMIT: "${WPSCAN_DAILY_LIMIT:-25}"
+      WORDPRESS_API_TIMEOUT: "${WORDPRESS_API_TIMEOUT:-15}"
+      WORDPRESS_RATE_LIMIT_SECONDS: "${WORDPRESS_RATE_LIMIT_SECONDS:-1}"
+      SCRAPER_PAGE_DELAY_SECONDS: "${SCRAPER_PAGE_DELAY_SECONDS:-1.5}"
+      SCRAPER_WAIT_TIMEOUT: "${SCRAPER_WAIT_TIMEOUT:-10}"
+      FORCE_REFRESH_PLUGINS: "${FORCE_REFRESH_PLUGINS:-false}"
+      LOG_LEVEL: "${LOG_LEVEL:-INFO}"
+      NEO4J_URI: "${NEO4J_URI:-bolt://neo4j:7687}"
+      NEO4J_USER: "${NEO4J_USER:-neo4j}"
+      NEO4J_PASSWORD: "${NEO4J_PASSWORD}"
+      PLUGINS_CACHE_PATH: "/app/db/plugins_cache.json"
+      WPSCAN_STATE_PATH: "/app/db/wpscan_state.json"
+      CHROME_BIN: "/usr/bin/chromium"
+      CHROMEDRIVER_PATH: "/usr/bin/chromedriver"
+    volumes:
+      - ./:/app
+    command: ["bash", "-lc", "tail -f /dev/null"]
+
+volumes:
+  neo4j_data:
+  mariadb_data:
+  wordpress_data:

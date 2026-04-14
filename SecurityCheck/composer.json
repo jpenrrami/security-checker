@@ -1,0 +1,21 @@
+{
+    "minimum-stability": "dev",
+    "prefer-stable": true,
+    "name": "jose/security-check",
+    "autoload": {
+        "psr-4": {
+            "Jose\\SecurityCheck\\": "src/"
+        }
+    },
+    "require": {
+        "laudis/neo4j-php-client": "^2.8"
+    },
+    "config": {
+        "platform": {
+            "php": "7.4.33"
+        },
+        "allow-plugins": {
+            "php-http/discovery": true
+        }
+    }
+}
